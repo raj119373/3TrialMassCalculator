@@ -1607,6 +1607,11 @@
             <button class="btn btn-warning" onclick="optimizeConveyor()">⚡ Optimize</button>
           </div>
         </div>
+
+        <div class="conveyor-mode-toggle" role="group" aria-label="Conveyor calculation mode">
+          <button type="button" class="btn btn-primary" id="conveyorBasicMode" aria-pressed="true" onclick="setConveyorMode('basic')">Basic (Quick)</button>
+          <button type="button" class="btn btn-secondary" id="conveyorAdvancedMode" aria-pressed="false" onclick="setConveyorMode('advanced')">Advanced (ISO 5048)</button>
+        </div>
         
         <div class="conveyor-layout">
           <section class="conveyor-group">
@@ -1657,6 +1662,84 @@
             </div>
           </section>
         </div>
+
+        <section class="conveyor-group conveyor-iso-inputs" id="conveyorIsoInputs" hidden>
+          <h4>Belt, Idler &amp; Drive Details (ISO 5048)</h4>
+          <div class="conveyor-layout">
+            <div class="input-group">
+              <label for="isoBeltWidth">Belt Width, B (mm):</label>
+              <select id="isoBeltWidth" onchange="suggestConveyorBeltMass()">
+                <option>500</option><option>650</option><option selected>800</option><option>1000</option><option>1200</option><option>1400</option><option>1600</option><option>1800</option><option>2000</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="isoTroughAngle">Troughing Angle, λ (°):</label>
+              <select id="isoTroughAngle">
+                <option>0</option><option>20</option><option>30</option><option selected>35</option><option>45</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="isoSurchargeAngle">Material Surcharge Angle, β (°):</label>
+              <input id="isoSurchargeAngle" type="number" step="0.1" value="20">
+            </div>
+            <div class="input-group">
+              <label for="isoBeltMass">Belt Unit Mass, mB (kg/m):</label>
+              <input id="isoBeltMass" type="number" step="0.1" value="12">
+              <small>Suggested estimate scales from 12 kg/m at 800 mm; replace with supplier data.</small>
+            </div>
+            <div class="input-group">
+              <label for="isoCarryMass">Carry Idler Rotating Mass (kg/set):</label>
+              <input id="isoCarryMass" type="number" step="0.1" value="14">
+            </div>
+            <div class="input-group">
+              <label for="isoCarrySpacing">Carry Idler Spacing, ac (m):</label>
+              <input id="isoCarrySpacing" type="number" step="0.1" value="1.2">
+            </div>
+            <div class="input-group">
+              <label for="isoReturnMass">Return Idler Rotating Mass (kg/set):</label>
+              <input id="isoReturnMass" type="number" step="0.1" value="10">
+            </div>
+            <div class="input-group">
+              <label for="isoReturnSpacing">Return Idler Spacing, ar (m):</label>
+              <input id="isoReturnSpacing" type="number" step="0.1" value="3">
+            </div>
+            <div class="input-group">
+              <label for="isoIdlerFriction">Idler Friction Factor, f:</label>
+              <input id="isoIdlerFriction" type="number" step="0.001" value="0.025">
+              <small>Typical ISO 5048 range: 0.020–0.030.</small>
+            </div>
+            <div class="input-group">
+              <label for="isoWrapAngle">Drive Wrap Angle, α (°):</label>
+              <select id="isoWrapAngle">
+                <option>180</option><option>200</option><option selected>210</option><option>220</option><option>240</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="isoPulleyFriction">Pulley Lagging, μp:</label>
+              <select id="isoPulleyFriction">
+                <option value="0.25">Bare Steel (0.25)</option>
+                <option value="0.35" selected>Rubber Lagged Dry (0.35)</option>
+                <option value="0.45">Ceramic Lagged (0.45)</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="isoCleaners">Belt Cleaners / Scrapers (count):</label>
+              <input id="isoCleaners" type="number" step="1" min="0" value="2">
+            </div>
+            <div class="input-group">
+              <label for="isoSkirtLength">Skirtboard Length (m):</label>
+              <input id="isoSkirtLength" type="number" step="0.1" min="0" value="3">
+            </div>
+            <div class="input-group">
+              <label for="isoMaxSag">Max Allowable Belt Sag (%):</label>
+              <input id="isoMaxSag" type="number" step="0.1" value="1.5">
+            </div>
+            <div class="input-group">
+              <label for="isoBeltSafetyFactor">Belt Safety Factor:</label>
+              <input id="isoBeltSafetyFactor" type="number" step="0.1" value="10">
+            </div>
+          </div>
+        </section>
 
         <div class="section-actions">
           <button class="btn btn-primary" onclick="calculateConveyor()">🧮 Calculate</button>
@@ -2974,7 +3057,7 @@ function loadHistory() {
     div.innerHTML = `
       <strong>${item.type.charAt(0).toUpperCase() + item.type.slice(1)} - ${item.method}</strong><br>
       ${new Date(item.timestamp).toLocaleString()}<br>
-      ${item.results.correctionMass ? `Correction Mass: ${item.results.correctionMass} kg at ${item.results.correctionAngle}°` : 'Calculation data'}
+      ${historySummary(item)}
     `;
     div.onclick = () => showHistoryDetails(item);
     historyList.appendChild(div);
@@ -3002,21 +3085,39 @@ function loadHistory() {
 }
 
 // Show history details
+function historySummary(item) {
+  if (item.type === 'conveyor') {
+    const condition = `Q ${item.inputs.throughput} t/h, v ${item.inputs.speed} m/s, L ${item.inputs.length} m`;
+    if (item.mode === 'advanced') {
+      const belt = item.results.standardBelt ? `${item.results.standardBelt} N/mm EP` : 'above listed EP ratings';
+      return `${condition}; fill ${Number(item.results.fillPercent).toFixed(1)}%; FU ${Number(item.results.effectiveTension).toFixed(1)} N; T1/T2 ${Number(item.results.tightTension).toFixed(1)}/${Number(item.results.slackTension).toFixed(1)} N; pulley power ${Number(item.results.pulleyPower).toFixed(2)} kW; motor ${Number(item.results.motorPower).toFixed(2)} kW; belt ${belt}`;
+    }
+    return `${condition}; required area ${Number(item.results.requiredArea).toFixed(4)} m²; load force ${Number(item.results.force).toFixed(1)} N; pulley power ${Number(item.results.loadPower).toFixed(2)} kW; motor ${Number(item.results.motorPower).toFixed(2)} kW`;
+  }
+  return item.results.correctionMass
+    ? `Correction Mass: ${item.results.correctionMass} kg at ${item.results.correctionAngle}°`
+    : 'Calculation data';
+}
+
 function showHistoryDetails(item) {
   const detailsDiv = document.getElementById('historyDetails');
   if (!detailsDiv) return;
-  
+  const conveyorDetails = item.type === 'conveyor'
+    ? `<p><b>Summary:</b> ${historySummary(item)}</p>
+       ${item.warnings?.length ? `<p><b>Warnings:</b> ${item.warnings.join(' ')}</p>` : ''}
+       <p><b>Inputs:</b> ${Object.entries(item.inputs || {}).map(([key,value]) => `${key}: ${value}`).join(', ')}</p>`
+    : item.results.correctionMass ? `
+        <p><b>Correction Mass:</b> ${item.results.correctionMass} kg</p>
+        <p><b>Placement Angle:</b> ${item.results.correctionAngle}°</p>
+        <p><b>Expected Residual:</b> ${item.results.expectedResidual} mm/s</p>
+      ` : '';
   detailsDiv.innerHTML = `
     <div class="result-card">
       <h3>Calculation Details</h3>
       <p><b>Type:</b> ${item.type}</p>
       <p><b>Method:</b> ${item.method}</p>
       <p><b>Date:</b> ${new Date(item.timestamp).toLocaleString()}</p>
-      ${item.results.correctionMass ? `
-        <p><b>Correction Mass:</b> ${item.results.correctionMass} kg</p>
-        <p><b>Placement Angle:</b> ${item.results.correctionAngle}°</p>
-        <p><b>Expected Residual:</b> ${item.results.expectedResidual} mm/s</p>
-      ` : ''}
+      ${conveyorDetails}
       <button class="btn btn-primary" onclick="loadHistoryItem(${item.id})">Load Calculation</button>
     </div>
   `;
@@ -3027,6 +3128,29 @@ function loadHistoryItem(id) {
   const item = calculationHistory.find(calc => calc.id === id);
   if (!item) return;
   
+  if (item.type === 'conveyor') {
+    const fields = {
+      length:'conveyorLength', angle:'inclinationAngle', speed:'beltSpeed', density:'materialDensity',
+      throughput:'throughput', motorRPM:'motorRPM', efficiency:'efficiency',
+      serviceFactor:'serviceFactor', friction:'frictionCoeff', pulleyDiameter:'pulleyDia',
+      beltWidth:'isoBeltWidth', troughAngle:'isoTroughAngle', surchargeAngle:'isoSurchargeAngle',
+      beltMass:'isoBeltMass', carryMass:'isoCarryMass', carrySpacing:'isoCarrySpacing',
+      returnMass:'isoReturnMass', returnSpacing:'isoReturnSpacing', idlerFriction:'isoIdlerFriction',
+      wrapAngle:'isoWrapAngle', pulleyFriction:'isoPulleyFriction', cleaners:'isoCleaners',
+      skirtLength:'isoSkirtLength', maxSag:'isoMaxSag', beltSafetyFactor:'isoBeltSafetyFactor'
+    };
+    setConveyorMode(item.mode === 'advanced' ? 'advanced' : 'basic');
+    Object.entries(item.inputs || {}).forEach(([key,value]) => {
+      const input = document.getElementById(fields[key]);
+      if (input) input.value = value;
+    });
+    calculateConveyor();
+    switchTab('conveyor', document.querySelector(`.tab[onclick="switchTab('conveyor', this)"]`));
+    showNotification('Conveyor calculation restored from history', 'success');
+    closeModal();
+    return;
+  }
+
   currentResults = item.results;
   currentResults.method = item.method;
   currentResults.timestamp = item.timestamp;
@@ -3062,7 +3186,12 @@ function exportHistory() {
     exportText += `Method: ${item.method}\n`;
     exportText += `Date: ${new Date(item.timestamp).toLocaleString()}\n`;
     exportText += `Results:\n`;
-    if (item.results.correctionMass) {
+    if (item.type === 'conveyor') {
+      exportText += `  Summary: ${historySummary(item)}\n`;
+      exportText += `  Inputs: ${JSON.stringify(item.inputs)}\n`;
+      exportText += `  Results: ${JSON.stringify(item.results)}\n`;
+      if (item.warnings?.length) exportText += `  Warnings: ${item.warnings.join(' ')}\n`;
+    } else if (item.results.correctionMass) {
       exportText += `  Correction Mass: ${item.results.correctionMass} kg\n`;
       exportText += `  Placement Angle: ${item.results.correctionAngle}°\n`;
       exportText += `  Expected Residual: ${item.results.expectedResidual} mm/s\n`;
@@ -4223,13 +4352,9 @@ function generateReport() {
       
       doc.text(`${item.type} - ${item.method}`, 30, yPosition);
       doc.text(`Date: ${new Date(item.timestamp).toLocaleString()}`, 30, yPosition + 5);
-      
-      if (item.results.correctionMass) {
-        doc.text(`Correction Mass: ${item.results.correctionMass} kg`, 30, yPosition + 10);
-        doc.text(`Placement Angle: ${item.results.correctionAngle}°`, 30, yPosition + 15);
-      }
-      
-      yPosition += 25;
+      const summaryLines = doc.splitTextToSize(historySummary(item), 170);
+      doc.text(summaryLines, 30, yPosition + 10);
+      yPosition += 15 + Math.max(1, summaryLines.length) * 5;
     });
   }
   
@@ -4271,7 +4396,7 @@ function previewReport() {
             <li>
               <strong>${item.type} - ${item.method}</strong><br>
               Date: ${new Date(item.timestamp).toLocaleString()}<br>
-              ${item.results.correctionMass ? `Correction Mass: ${item.results.correctionMass} kg at ${item.results.correctionAngle}°` : 'Calculation data'}
+              ${historySummary(item)}
             </li>
           `).join('')}
         </ul>
