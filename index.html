@@ -673,6 +673,25 @@
     gap: 20px;
   }
 
+  .conveyor-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin: 20px 0;
+  }
+
+  .conveyor-group {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+  }
+
+  .conveyor-group h4 {
+    margin-top: 0;
+    color: var(--primary-color);
+  }
+
   .collapsible {
     background: #f1f1f1;
     color: #444;
@@ -850,6 +869,10 @@
     }
     
     .two-column {
+      grid-template-columns: 1fr;
+    }
+
+    .conveyor-layout {
       grid-template-columns: 1fr;
     }
   }
@@ -1582,103 +1605,62 @@
           </div>
         </div>
         
-        <div class="wizard-container">
-          <div class="step-indicator">
-            <div class="step active">
-              <div class="step-number">1</div>
-              <div>Basic Parameters</div>
+        <div class="conveyor-layout">
+          <section class="conveyor-group">
+            <h4>Basic Parameters</h4>
+            <div class="input-group">
+              <label for="conveyorLength">Conveyor Length (m):</label>
+              <input id="conveyorLength" type="number" step="0.1" placeholder="50">
             </div>
-            <div class="step">
-              <div class="step-number">2</div>
-              <div>Material Properties</div>
+            <div class="input-group">
+              <label for="inclinationAngle">Inclination Angle (°):</label>
+              <input id="inclinationAngle" type="number" step="1" placeholder="10">
             </div>
-            <div class="step">
-              <div class="step-number">3</div>
-              <div>Drive Parameters</div>
+            <div class="input-group">
+              <label for="beltSpeed">Belt Speed (m/s):</label>
+              <input id="beltSpeed" type="number" step="0.1" placeholder="2.5">
             </div>
-            <div class="step">
-              <div class="step-number">4</div>
-              <div>Results</div>
+          </section>
+
+          <section class="conveyor-group">
+            <h4>Material and Throughput</h4>
+            <div class="input-group">
+              <label for="materialDensity">Material Density (kg/m³):</label>
+              <input id="materialDensity" type="number" step="10" placeholder="1600">
             </div>
-          </div>
-          
-          <div class="wizard-step active" id="conveyorStep1">
-            <div class="wizard-content">
-              <h4>Basic Parameters</h4>
-              <div class="input-group">
-                <label>Conveyor Length (m):</label>
-                <input id="conveyorLength" type="number" step="0.1" placeholder="50">
-              </div>
-              <div class="input-group">
-                <label>Inclination Angle (°):</label>
-                <input id="inclinationAngle" type="number" step="1" placeholder="10">
-              </div>
-              <div class="input-group">
-                <label>Belt Speed (m/s):</label>
-                <input id="beltSpeed" type="number" step="0.1" placeholder="2.5">
-              </div>
+            <div class="input-group">
+              <label for="throughput">Throughput (t/h):</label>
+              <input id="throughput" type="number" step="10" placeholder="100">
             </div>
-            <div class="wizard-navigation">
-              <button class="btn btn-secondary" onclick="previousConveyorStep()">Previous</button>
-              <button class="btn btn-primary" onclick="nextConveyorStep()">Next</button>
+          </section>
+
+          <section class="conveyor-group">
+            <h4>Drive Parameters</h4>
+            <div class="input-group">
+              <label for="motorRPM">Motor RPM:</label>
+              <input id="motorRPM" type="number" step="10" placeholder="1450">
             </div>
-          </div>
-          
-          <div class="wizard-step" id="conveyorStep2">
-            <div class="wizard-content">
-              <h4>Material and Throughput</h4>
-              <div class="input-group">
-                <label>Material Density (kg/m³):</label>
-                <input id="materialDensity" type="number" step="10" placeholder="1600">
-              </div>
-              <div class="input-group">
-                <label>Throughput (t/h):</label>
-                <input id="throughput" type="number" step="10" placeholder="100">
-              </div>
+            <div class="input-group">
+              <label for="efficiency">Efficiency (%):</label>
+              <input id="efficiency" type="number" step="1" placeholder="90">
             </div>
-            <div class="wizard-navigation">
-              <button class="btn btn-secondary" onclick="previousConveyorStep()">Previous</button>
-              <button class="btn btn-primary" onclick="nextConveyorStep()">Next</button>
+            <div class="input-group">
+              <label for="serviceFactor">Service Factor:</label>
+              <input id="serviceFactor" type="number" step="0.1" placeholder="1.5">
             </div>
-          </div>
-          
-          <div class="wizard-step" id="conveyorStep3">
-            <div class="wizard-content">
-              <h4>Drive Parameters</h4>
-              <div class="input-group">
-                <label>Motor RPM:</label>
-                <input id="motorRPM" type="number" step="10" placeholder="1450">
-              </div>
-              <div class="input-group">
-                <label>Efficiency (%):</label>
-                <input id="efficiency" type="number" step="1" placeholder="90">
-              </div>
-              <div class="input-group">
-                <label>Service Factor:</label>
-                <input id="serviceFactor" type="number" step="0.1" placeholder="1.5">
-              </div>
-              <div class="input-group">
-                <label>Friction Coefficient:</label>
-                <input id="frictionCoeff" type="number" step="0.01" placeholder="0.03">
-              </div>
+            <div class="input-group">
+              <label for="frictionCoeff">Friction Coefficient:</label>
+              <input id="frictionCoeff" type="number" step="0.01" placeholder="0.03">
             </div>
-            <div class="wizard-navigation">
-              <button class="btn btn-secondary" onclick="previousConveyorStep()">Previous</button>
-              <button class="btn btn-primary" onclick="nextConveyorStep()">Next</button>
-            </div>
-          </div>
-          
-          <div class="wizard-step" id="conveyorStep4">
-            <div class="wizard-content">
-              <h4>Results</h4>
-              <div id="conveyorResults"></div>
-            </div>
-            <div class="wizard-navigation">
-              <button class="btn btn-secondary" onclick="previousConveyorStep()">Previous</button>
-              <button class="btn btn-primary" onclick="calculateConveyor()">Calculate</button>
-            </div>
-          </div>
+          </section>
         </div>
+
+        <div class="section-actions">
+          <button class="btn btn-primary" onclick="calculateConveyor()">🧮 Calculate</button>
+        </div>
+
+        <h3>Results</h3>
+        <div id="conveyorResults"></div>
       </div>
     </div>
 
@@ -2286,8 +2268,6 @@ let vibrationData = {
   settings: null,
   isMonitoring: false
 };
-let currentConveyorStep = 1;
-
 // Gear drawing variables
 let gearCanvas, gearCtx;
 let currentGearView = 'assembly';
@@ -3152,47 +3132,6 @@ function filterHistory() {
 }
 
 // ==================== CONVEYOR DESIGN ====================
-
-// Conveyor wizard navigation
-function nextConveyorStep() {
-  const currentStep = document.querySelector('.wizard-step.active');
-  const stepNumber = parseInt(currentStep.id.replace('conveyorStep', ''));
-  
-  if (stepNumber < 4) {
-    currentStep.classList.remove('active');
-    document.getElementById(`conveyorStep${stepNumber + 1}`).classList.add('active');
-    
-    // Update step indicators
-    document.querySelectorAll('.step').forEach((step, index) => {
-      if (index < stepNumber) {
-        step.classList.add('completed');
-      }
-      if (index === stepNumber) {
-        step.classList.add('active');
-      }
-    });
-  }
-}
-
-function previousConveyorStep() {
-  const currentStep = document.querySelector('.wizard-step.active');
-  const stepNumber = parseInt(currentStep.id.replace('conveyorStep', ''));
-  
-  if (stepNumber > 1) {
-    currentStep.classList.remove('active');
-    document.getElementById(`conveyorStep${stepNumber - 1}`).classList.add('active');
-    
-    // Update step indicators
-    document.querySelectorAll('.step').forEach((step, index) => {
-      if (index < stepNumber - 1) {
-        step.classList.add('completed');
-      }
-      if (index === stepNumber - 1) {
-        step.classList.add('active');
-      }
-    });
-  }
-}
 
 function calculateConveyor() {
   const beltWidth = parseFloat(document.getElementById('beltWidth').value);
