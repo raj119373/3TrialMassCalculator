@@ -1580,10 +1580,6 @@
             <div class="wizard-content">
               <h4>Basic Parameters</h4>
               <div class="input-group">
-                <label>Belt Width (mm):</label>
-                <input id="beltWidth" type="number" step="10" placeholder="500">
-              </div>
-              <div class="input-group">
                 <label>Conveyor Length (m):</label>
                 <input id="conveyorLength" type="number" step="0.1" placeholder="50">
               </div>
@@ -1604,23 +1600,10 @@
           
           <div class="wizard-step" id="conveyorStep2">
             <div class="wizard-content">
-              <h4>Material Properties</h4>
-              <div class="input-group">
-                <label>Material Type:</label>
-                <select id="materialType">
-                  <option value="general">General Purpose</option>
-                  <option value="bulk">Bulk Material</option>
-                  <option value="unit">Unit Load</option>
-                  <option value="abrasive">Abrasive Material</option>
-                </select>
-              </div>
+              <h4>Material and Throughput</h4>
               <div class="input-group">
                 <label>Material Density (kg/m³):</label>
                 <input id="materialDensity" type="number" step="10" placeholder="1600">
-              </div>
-              <div class="input-group">
-                <label>Surcharge Angle (°):</label>
-                <input id="surchargeAngle" type="number" step="1" placeholder="25">
               </div>
               <div class="input-group">
                 <label>Throughput (t/h):</label>
@@ -1707,10 +1690,8 @@
               <label>Gear Type:</label>
               <select id="gearType">
                 <option value="spur">Spur</option>
-                <option value="helical">Helical</option>
-                <option value="bevel">Bevel</option>
-                <option value="worm">Worm</option>
               </select>
+              <small>Preliminary sizing supports spur gears only.</small>
             </div>
           </div>
           
@@ -1733,19 +1714,6 @@
                 <option value="alloySteel">Alloy Steel</option>
                 <option value="stainlessSteel">Stainless Steel</option>
               </select>
-            </div>
-            <div class="input-group">
-              <label>Heat Treatment:</label>
-              <select id="heatTreatment">
-                <option value="none">None</option>
-                <option value="normalized">Normalized</option>
-                <option value="quenched">Quenched & Tempered</option>
-                <option value="caseHardened">Case Hardened</option>
-              </select>
-            </div>
-            <div class="input-group">
-              <label>Surface Finish (μm):</label>
-              <input id="surfaceFinish" type="number" step="0.1" placeholder="1.6">
             </div>
           </div>
         </div>
@@ -1891,16 +1859,7 @@
               <label>Frequency Range (Hz):</label>
               <input id="frequencyRange" type="number" step="10" placeholder="500">
             </div>
-            <div class="input-group">
-              <label>Machine Type:</label>
-              <select id="machineType">
-                <option value="pump">Pump</option>
-                <option value="motor">Motor</option>
-                <option value="fan">Fan</option>
-                <option value="compressor">Compressor</option>
-                <option value="turbine">Turbine</option>
-              </select>
-            </div>
+
             <div class="input-group">
               <label>RPM:</label>
               <input id="machineRPM" type="number" step="10" placeholder="1800">
@@ -1960,14 +1919,14 @@
           <div class="result-card">
             <h3>Frequency Analysis</h3>
             <p>Primary Frequency: <span id="primaryFreq">0</span> Hz</p>
-            <p>Amplitude: <span id="amplitude">0</span> mm/s</p>
-            <p>Harmonics: <span id="harmonics">0</span></p>
-            <p>Overall Level: <span id="overallLevel">0</span> mm/s</p>
+            <p>Amplitude: <span id="amplitude">0</span> <span data-vibration-unit>mm/s</span></p>
+            <p>Spectral Peaks: <span id="harmonics">0</span></p>
+            <p>Overall Level: <span id="overallLevel">0</span> <span data-vibration-unit>mm/s</span></p>
           </div>
           
           <div class="result-card">
             <h3>Health Indicators</h3>
-            <p>Overall Vibration: <span id="overallVib">0</span> mm/s</p>
+            <p>Overall Vibration: <span id="overallVib">0</span> <span data-vibration-unit>mm/s</span></p>
             <p>Crest Factor: <span id="crestFactor">0</span></p>
             <p>Kurtosis: <span id="kurtosis">0</span></p>
             <p>Health Status: <span id="healthStatus">Good</span></p>
@@ -2294,6 +2253,11 @@ let charts = {};
 let vibrationData = {
   spectrum: [],
   timeHistory: [],
+  spectrumSum: [],
+  spectrumCount: 0,
+  samplingRate: 1000,
+  units: 'velocity',
+  settings: null,
   isMonitoring: false
 };
 let currentConveyorStep = 1;
@@ -3725,11 +3689,43 @@ function exportGearPDF() {
 // ==================== VIBRATION ANALYSIS ====================
 
 function startMonitoring() {
+  const readNumber = (id, fallback) => {
+    const value = document.getElementById(id).value;
+    return value === '' ? fallback : Number(value);
+  };
+  const settings = {
+    samplingRate: Math.floor(readNumber('samplingRate', 1000)),
+    duration: Math.floor(readNumber('measurementDuration', 10)),
+    machineRPM: readNumber('machineRPM', 1800),
+    frequencyRange: readNumber('frequencyRange', 500),
+    fftSize: Number(document.getElementById('fftSize').value) || 1024,
+    windowFunction: document.getElementById('windowFunction').value || 'hanning',
+    averaging: document.getElementById('averaging').value || 'none',
+    units: document.getElementById('vibrationUnits').value || 'velocity'
+  };
+  const highestSimulatedFrequency = (settings.machineRPM / 60) * 4;
+  if (!Number.isFinite(settings.samplingRate) || settings.samplingRate <= 0 ||
+      !Number.isFinite(settings.duration) || settings.duration <= 0 ||
+      settings.samplingRate * settings.duration > 20000 ||
+      !Number.isFinite(settings.machineRPM) || settings.machineRPM <= 0 ||
+      !Number.isFinite(settings.frequencyRange) || settings.frequencyRange <= 0 ||
+      highestSimulatedFrequency >= settings.samplingRate / 2) {
+    showNotification('Use positive settings, keep the sample count at or below 20,000, and sample above the highest simulated harmonic.', 'error');
+    return;
+  }
+
+  vibrationData.settings = settings;
+  vibrationData.spectrum = [];
+  vibrationData.spectrumSum = [];
+  vibrationData.spectrumCount = 0;
+  const settingIds = ['samplingRate', 'measurementDuration', 'machineRPM', 'frequencyRange', 'fftSize', 'windowFunction', 'averaging', 'vibrationUnits'];
+  settingIds.forEach(id => { document.getElementById(id).disabled = true; });
   document.getElementById('startBtn').disabled = true;
   document.getElementById('stopBtn').disabled = false;
   vibrationData.isMonitoring = true;
   
-  // Generate simulated data
+  generateVibrationData();
+  updateVibrationCharts();
   monitoringInterval = setInterval(() => {
     generateVibrationData();
     updateVibrationCharts();
@@ -3742,6 +3738,8 @@ function stopMonitoring() {
   document.getElementById('startBtn').disabled = false;
   document.getElementById('stopBtn').disabled = true;
   vibrationData.isMonitoring = false;
+  ['samplingRate', 'measurementDuration', 'machineRPM', 'frequencyRange', 'fftSize', 'windowFunction', 'averaging', 'vibrationUnits']
+    .forEach(id => { document.getElementById(id).disabled = false; });
   
   if (monitoringInterval) {
     clearInterval(monitoringInterval);
@@ -3750,14 +3748,106 @@ function stopMonitoring() {
   showNotification('Vibration monitoring stopped', 'info');
 }
 
+function calculateSpectrum(signal, samplingRate, fftSize, windowFunction, frequencyRange) {
+  // Radix-2 FFT with coherent-gain correction to report peak amplitudes.
+  const sampleCount = Math.min(signal.length, fftSize);
+  if (sampleCount === 0) return [];
+
+  const real = new Float64Array(fftSize);
+  const imaginary = new Float64Array(fftSize);
+  const mean = signal.slice(0, sampleCount).reduce((sum, value) => sum + value, 0) / sampleCount;
+  const windowWeight = (index) => {
+    if (sampleCount <= 1 || windowFunction === 'rectangular') return 1;
+    const phase = 2 * Math.PI * index / (sampleCount - 1);
+    if (windowFunction === 'hamming') return 0.54 - 0.46 * Math.cos(phase);
+    if (windowFunction === 'blackman') return 0.42 - 0.5 * Math.cos(phase) + 0.08 * Math.cos(2 * phase);
+    return 0.5 - 0.5 * Math.cos(phase);
+  };
+
+  let coherentGain = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const weight = windowWeight(i);
+    real[i] = (signal[i] - mean) * weight;
+    coherentGain += weight;
+  }
+  if (coherentGain === 0) return [];
+
+  for (let i = 1, j = 0; i < fftSize; i++) {
+    let bit = fftSize >> 1;
+    while (j & bit) {
+      j ^= bit;
+      bit >>= 1;
+    }
+    j ^= bit;
+    if (i < j) {
+      [real[i], real[j]] = [real[j], real[i]];
+      [imaginary[i], imaginary[j]] = [imaginary[j], imaginary[i]];
+    }
+  }
+
+  for (let size = 2; size <= fftSize; size *= 2) {
+    const angle = -2 * Math.PI / size;
+    const stepReal = Math.cos(angle);
+    const stepImaginary = Math.sin(angle);
+    for (let offset = 0; offset < fftSize; offset += size) {
+      let factorReal = 1;
+      let factorImaginary = 0;
+      for (let i = 0; i < size / 2; i++) {
+        const even = offset + i;
+        const odd = even + size / 2;
+        const oddReal = real[odd] * factorReal - imaginary[odd] * factorImaginary;
+        const oddImaginary = real[odd] * factorImaginary + imaginary[odd] * factorReal;
+        real[odd] = real[even] - oddReal;
+        imaginary[odd] = imaginary[even] - oddImaginary;
+        real[even] += oddReal;
+        imaginary[even] += oddImaginary;
+        [factorReal, factorImaginary] = [
+          factorReal * stepReal - factorImaginary * stepImaginary,
+          factorReal * stepImaginary + factorImaginary * stepReal
+        ];
+      }
+    }
+  }
+
+  const maxBin = Math.min(fftSize / 2, Math.floor(Math.min(frequencyRange, samplingRate / 2) * fftSize / samplingRate));
+  const spectrum = [];
+  for (let bin = 0; bin <= maxBin; bin++) {
+    const isEdgeBin = bin === 0 || bin === fftSize / 2;
+    const amplitude = Math.hypot(real[bin], imaginary[bin]) / coherentGain * (isEdgeBin ? 1 : 2);
+    spectrum.push({ freq: bin * samplingRate / fftSize, amplitude });
+  }
+  return spectrum;
+}
+
+function convertVibrationUnits(velocitySignal, samplingRate, units) {
+  // The simulator generates velocity; convert that signal before plotting or analysis.
+  if (units === 'acceleration') {
+    return velocitySignal.map((_, index) => {
+      const before = velocitySignal[Math.max(0, index - 1)];
+      const after = velocitySignal[Math.min(velocitySignal.length - 1, index + 1)];
+      const sampleSpan = index === 0 || index === velocitySignal.length - 1 ? 1 : 2;
+      return (after - before) * samplingRate / sampleSpan / 9806.65;
+    });
+  }
+  if (units === 'displacement') {
+    const meanVelocity = velocitySignal.reduce((sum, value) => sum + value, 0) / velocitySignal.length;
+    const displacement = new Array(velocitySignal.length);
+    displacement[0] = 0;
+    for (let i = 1; i < velocitySignal.length; i++) {
+      displacement[i] = displacement[i - 1] +
+        ((velocitySignal[i - 1] - meanVelocity + velocitySignal[i] - meanVelocity) / 2) / samplingRate * 1000;
+    }
+    const meanDisplacement = displacement.reduce((sum, value) => sum + value, 0) / displacement.length;
+    return displacement.map(value => value - meanDisplacement);
+  }
+  return velocitySignal;
+}
+
 function generateVibrationData() {
-  const samplingRate = parseInt(document.getElementById('samplingRate').value) || 1000;
-  const duration = parseInt(document.getElementById('measurementDuration').value) || 10;
-  const machineRPM = parseInt(document.getElementById('machineRPM').value) || 1800;
+  const { samplingRate, duration, machineRPM, frequencyRange, fftSize, windowFunction, averaging, units } = vibrationData.settings;
   
   // Generate time history data
-  const timeHistory = [];
-  const spectrum = [];
+  const velocityHistory = [];
   
   for (let i = 0; i < samplingRate * duration; i++) {
     const t = i / samplingRate;
@@ -3769,33 +3859,61 @@ function generateVibrationData() {
                   0.8 * Math.sin(2 * Math.PI * 3 * fundamentalFreq * t) + // 3rd harmonic
                   0.3 * Math.sin(2 * Math.PI * 4 * fundamentalFreq * t) + // 4th harmonic
                   0.1 * (Math.random() - 0.5); // Noise
-    timeHistory.push(signal);
+    velocityHistory.push(signal);
   }
   
-  // Simple FFT simulation for spectrum
-  const fftSize = 1024;
-  for (let i = 0; i < fftSize / 2; i++) {
-    const freq = (i * samplingRate) / fftSize;
-    const amplitude = Math.random() * 2 + 0.5;
-    spectrum.push({ freq, amplitude });
+  const timeHistory = convertVibrationUnits(velocityHistory, samplingRate, units);
+  const currentSpectrum = calculateSpectrum(timeHistory, samplingRate, fftSize, windowFunction, frequencyRange);
+  let spectrum;
+  if (averaging === 'linear') {
+    if (vibrationData.spectrumSum.length !== currentSpectrum.length) {
+      vibrationData.spectrumSum = currentSpectrum.map(point => point.amplitude);
+      vibrationData.spectrumCount = 1;
+    } else {
+      vibrationData.spectrumSum = vibrationData.spectrumSum.map((sum, index) => sum + currentSpectrum[index].amplitude);
+      vibrationData.spectrumCount++;
+    }
+    spectrum = currentSpectrum.map((point, index) => ({
+      ...point,
+      amplitude: vibrationData.spectrumSum[index] / vibrationData.spectrumCount
+    }));
+  } else if (averaging === 'exponential' && vibrationData.spectrum.length === currentSpectrum.length) {
+    const alpha = 0.2;
+    spectrum = currentSpectrum.map((point, index) => ({
+      ...point,
+      amplitude: alpha * point.amplitude + (1 - alpha) * vibrationData.spectrum[index].amplitude
+    }));
+  } else {
+    vibrationData.spectrumSum = [];
+    vibrationData.spectrumCount = 0;
+    spectrum = currentSpectrum;
   }
   
   vibrationData.timeHistory = timeHistory;
   vibrationData.spectrum = spectrum;
+  vibrationData.samplingRate = samplingRate;
+  vibrationData.units = units;
 }
 
 function updateVibrationCharts() {
-  // Update spectrum chart
+  const unitLabels = { velocity: 'mm/s', acceleration: 'g', displacement: 'µm' };
+  const unitLabel = unitLabels[vibrationData.units] || unitLabels.velocity;
+  document.querySelectorAll('[data-vibration-unit]').forEach(element => {
+    element.textContent = unitLabel;
+  });
+
   const spectrumCtx = document.getElementById('vibrationSpectrum');
   if (spectrumCtx && vibrationData.spectrum.length > 0) {
+    const frequencies = vibrationData.spectrum.map(point => point.freq.toFixed(2));
+    const amplitudes = vibrationData.spectrum.map(point => point.amplitude);
     if (!charts.vibrationSpectrum) {
       charts.vibrationSpectrum = new Chart(spectrumCtx, {
         type: 'line',
         data: {
-          labels: vibrationData.spectrum.map(d => d.freq.toFixed(1)),
+          labels: frequencies,
           datasets: [{
-            label: 'Amplitude',
-            data: vibrationData.spectrum.map(d => d.amplitude),
+            label: `Amplitude (${unitLabel})`,
+            data: amplitudes,
             borderColor: '#004aad',
             backgroundColor: 'rgba(0, 74, 173, 0.1)',
             tension: 0.4
@@ -3814,28 +3932,33 @@ function updateVibrationCharts() {
             y: {
               title: {
                 display: true,
-                text: 'Amplitude'
+                text: `Amplitude (${unitLabel})`
               }
             }
           }
         }
       });
     } else {
-      charts.vibrationSpectrum.data.datasets[0].data = vibrationData.spectrum.map(d => d.amplitude);
+      charts.vibrationSpectrum.data.labels = frequencies;
+      charts.vibrationSpectrum.data.datasets[0].label = `Amplitude (${unitLabel})`;
+      charts.vibrationSpectrum.data.datasets[0].data = amplitudes;
+      charts.vibrationSpectrum.options.scales.y.title.text = `Amplitude (${unitLabel})`;
       charts.vibrationSpectrum.update();
     }
   }
   
-  // Update time history chart
   const timeHistoryCtx = document.getElementById('vibrationTimeHistory');
   if (timeHistoryCtx && vibrationData.timeHistory.length > 0) {
+    const timeLabels = vibrationData.timeHistory.map((_, index) =>
+      (index / vibrationData.samplingRate).toFixed(3)
+    );
     if (!charts.vibrationTimeHistory) {
       charts.vibrationTimeHistory = new Chart(timeHistoryCtx, {
         type: 'line',
         data: {
-          labels: vibrationData.timeHistory.map((_, i) => (i / 1000).toFixed(3)),
+          labels: timeLabels,
           datasets: [{
-            label: 'Vibration',
+            label: `Vibration (${unitLabel})`,
             data: vibrationData.timeHistory,
             borderColor: '#0066ff',
             backgroundColor: 'rgba(0, 102, 255, 0.1)',
@@ -3856,30 +3979,54 @@ function updateVibrationCharts() {
             y: {
               title: {
                 display: true,
-                text: 'Amplitude'
+                text: `Vibration (${unitLabel})`
               }
             }
           }
         }
       });
     } else {
+      charts.vibrationTimeHistory.data.labels = timeLabels;
+      charts.vibrationTimeHistory.data.datasets[0].label = `Vibration (${unitLabel})`;
       charts.vibrationTimeHistory.data.datasets[0].data = vibrationData.timeHistory;
+      charts.vibrationTimeHistory.options.scales.y.title.text = `Vibration (${unitLabel})`;
       charts.vibrationTimeHistory.update();
     }
   }
   
-  // Update analysis values
-  const machineRPM = parseInt(document.getElementById('machineRPM').value) || 1800;
-  const fundamentalFreq = machineRPM / 60;
-  
-  document.getElementById('primaryFreq').textContent = fundamentalFreq.toFixed(1);
-  document.getElementById('amplitude').textContent = '2.5';
-  document.getElementById('harmonics').textContent = '3';
-  document.getElementById('overallLevel').textContent = '3.2';
-  document.getElementById('overallVib').textContent = '3.2';
-  document.getElementById('crestFactor').textContent = '3.5';
-  document.getElementById('kurtosis').textContent = '3.0';
-  document.getElementById('healthStatus').textContent = 'Good';
+  const samples = vibrationData.timeHistory;
+  if (samples.length === 0) return;
+  const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  const centered = samples.map(value => value - mean);
+  const meanSquare = centered.reduce((sum, value) => sum + value * value, 0) / centered.length;
+  const rms = Math.sqrt(meanSquare);
+  const peak = Math.max(...centered.map(Math.abs));
+  const fourthMoment = centered.reduce((sum, value) => sum + value ** 4, 0) / centered.length;
+  const positiveBins = vibrationData.spectrum.slice(1);
+  const dominantBin = positiveBins.reduce((best, point) =>
+    !best || point.amplitude > best.amplitude ? point : best, null
+  );
+  const peakThreshold = dominantBin ? dominantBin.amplitude * 0.05 : Infinity;
+  let spectralPeaks = 0;
+  for (let i = 1; i < vibrationData.spectrum.length - 1; i++) {
+    const point = vibrationData.spectrum[i];
+    if (point.amplitude >= peakThreshold &&
+        point.amplitude >= vibrationData.spectrum[i - 1].amplitude &&
+        point.amplitude > vibrationData.spectrum[i + 1].amplitude) {
+      spectralPeaks++;
+    }
+  }
+
+  document.getElementById('primaryFreq').textContent = dominantBin ? dominantBin.freq.toFixed(1) : '0.0';
+  document.getElementById('amplitude').textContent = dominantBin ? dominantBin.amplitude.toFixed(3) : '0.000';
+  document.getElementById('harmonics').textContent = String(spectralPeaks);
+  document.getElementById('overallLevel').textContent = rms.toFixed(3);
+  document.getElementById('overallVib').textContent = rms.toFixed(3);
+  document.getElementById('crestFactor').textContent = rms > 0 ? (peak / rms).toFixed(2) : '0.00';
+  document.getElementById('kurtosis').textContent = meanSquare > 0
+    ? (fourthMoment / meanSquare ** 2).toFixed(2)
+    : '0.00';
+  document.getElementById('healthStatus').textContent = 'Not assessed (simulated data)';
 }
 
 function analyzeVibration() {

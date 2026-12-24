@@ -22,6 +22,7 @@ $('threeTrialInputs').innerHTML =
 
 // Four-run method: vector solution instead of "add mass where vibration is highest"
 window.solveFourRun = (mt, A0, runs) => {
+  if (A0 === 0) return { mass: 0, angle: 0 };
   const T2 = runs.reduce((s,a) => s + a*a, 0) / 3 - A0*A0;
   if (T2 <= 0) return null;
   let x = 0, y = 0;
@@ -31,6 +32,7 @@ window.solveFourRun = (mt, A0, runs) => {
 };
 // Single-plane phase method; trial mass removed before fitting the correction
 window.solvePhase = (A1, t1, A2, t2, mt, pt) => {
+  if (A1 === 0) return { mass: 0, angle: 0 };
   const r = Math.PI/180;
   const dx = A2*Math.cos(t2*r) - A1*Math.cos(t1*r), dy = A2*Math.sin(t2*r) - A1*Math.sin(t1*r);
   const d = Math.hypot(dx,dy);
@@ -42,8 +44,9 @@ window.runCalculation = () => {
   const three = currentBalancingMethod === '3trial';
   const ids = three ? ['trialMass','v0','r0','r120','r240'] : ['mt','A1','theta1','A2','theta2','phit'];
   const v = ids.map(num);
-  // Angles may be 0 or negative; masses and amplitudes must be positive
-  const ok = v.every((n,i) => Number.isFinite(n) && (['theta1','theta2','phit'].includes(ids[i]) || n > 0));
+  const ok = v.every((n,i) => Number.isFinite(n) &&
+    (['theta1','theta2','phit'].includes(ids[i]) ||
+      (['trialMass','mt'].includes(ids[i]) ? n > 0 : n >= 0)));
   const s = ok && (three ? solveFourRun(v[0], v[1], v.slice(2))
                          : solvePhase(v[1], v[2], v[3], v[4], v[0], v[5]));
   if (!s) {
@@ -70,20 +73,26 @@ window.loadPreset = () => {
 // ---- Gear (preliminary spur sizing, Lewis bending only) ----
 window.calculateGear = () => {
   const P = num('gearPower'), n1 = num('inputSpeed'), n2 = num('outputSpeed'), K = num('gearServiceFactor');
-  if (![P,n1,n2,K].every(n => n > 0) || n1 < n2) return showNotification('Enter positive values, with input speed ≥ output speed', 'error');
+  if (![P,n1,n2,K].every(n => Number.isFinite(n) && n > 0) || n1 < n2) return showNotification('Enter finite positive values, with input speed ≥ output speed', 'error');
   const allow = {castIron:55, carbonSteel:120, alloySteel:180, stainlessSteel:100}; // assumed MPa
   const s = Math.min(allow[$('pinionMaterial').value], allow[$('gearMaterial').value]);
   const z1 = 20, z2 = Math.round(z1*n1/n2), Y = 0.32, T1 = 9550*P/n1;
+  if (!Number.isFinite(s) || !Number.isFinite(z2) || z2 > 500 || !Number.isFinite(T1)) {
+    return showNotification('Material or gear ratio is outside the supported design range', 'error');
+  }
   const need = Math.cbrt(2*T1*1000*K / (z1*10*Y*s)); // face width = 10 × module
+  if (!Number.isFinite(need) || need <= 0) return showNotification('Unable to size this gear from the supplied values', 'error');
   const m = [1,1.25,1.5,2,2.5,3,4,5,6,8,10,12,16,20,25].find(x => x >= need);
   if (!m) return showNotification('Load is beyond this simple sizing range', 'error');
   const stress = 2*T1*1000*K / (z1*m*10*m*m*Y);
+  const margin = s/stress;
+  if (!Number.isFinite(stress) || stress <= 0 || !Number.isFinite(margin)) return showNotification('Unable to verify gear bending stress from the supplied values', 'error');
   currentGearResults = { gearRatio:(z2/z1).toFixed(2), inputTorque:T1.toFixed(2), outputTorque:(T1*z2/z1*0.95).toFixed(2),
     module:m, pinionTeeth:z1, gearTeeth:z2, pinionPitchDiameter:(m*z1).toFixed(2), gearPitchDiameter:(m*z2).toFixed(2),
     centerDistance:(m*(z1+z2)/2).toFixed(2), power:P, inputSpeed:n1, outputSpeed:n1*z1/z2 };
   const g = currentGearResults;
   $('gearResults').innerHTML = card(`<p>Module ${m} mm, teeth ${z1}/${z2}, face width ${10*m} mm</p><p>Actual ratio ${g.gearRatio}, output ${g.outputSpeed.toFixed(1)} RPM</p><p>Centre distance ${g.centerDistance} mm</p>`);
-  $('gearStressAnalysis').innerHTML = card(`<p>Bending stress ${stress.toFixed(1)} MPa, allowable ${s} MPa (assumed), margin ${(s/stress).toFixed(2)}</p><p>Contact stress, heat treatment and gear type are not analysed. Verify to AGMA or ISO 6336.</p>`);
+  $('gearStressAnalysis').innerHTML = card(`<p>Bending stress ${stress.toFixed(1)} MPa, allowable ${s} MPa (assumed), margin ${margin.toFixed(2)}</p><p>Contact stress and heat treatment are not analysed. Verify to AGMA or ISO 6336.</p>`);
   for (const [p,d,z,t] of [['pinion',g.pinionPitchDiameter,z1,g.inputTorque],['gear',g.gearPitchDiameter,z2,g.outputTorque]]) {
     $(p+'PitchDiameterDisplay').textContent = d; $(p+'TeethDisplay').textContent = z;
     $(p+'ModuleDisplay').textContent = m; $(p+'TorqueDisplay').textContent = t;
@@ -95,10 +104,22 @@ window.calculateGear = () => {
 $('frictionCoeff').closest('.input-group').insertAdjacentHTML('afterend', field('pulleyDia','Drive pulley diameter (mm)'));
 window.calculateConveyor = () => {
   const [L,a,v,rho,Q,rpm,eff,K,f,D] = ['conveyorLength','inclinationAngle','beltSpeed','materialDensity','throughput','motorRPM','efficiency','serviceFactor','frictionCoeff','pulleyDia'].map(num);
-  if (![L,v,rho,Q,rpm,eff,K,f,D].every(n => n > 0) || !Number.isFinite(a)) return showNotification('Fill in all fields', 'error');
+  if (![L,v,rho,Q,rpm,K,D].every(n => Number.isFinite(n) && n > 0) || !Number.isFinite(a) ||
+      a < -90 || a > 90 || !Number.isFinite(eff) || eff <= 0 || eff > 100 ||
+      !Number.isFinite(f) || f < 0) {
+    return showNotification('Enter positive values, efficiency > 0 to 100%, friction ≥ 0, and inclination from −90° to 90°.', 'error');
+  }
   const F = Q/3.6*L/v * 9.81 * (Math.sin(a*Math.PI/180) + f*Math.cos(a*Math.PI/180)); // N, load only
-  const kW = F*v/1000, pulleyRPM = 60*v/(Math.PI*D/1000);
-  $('conveyorResults').innerHTML = card(`<p>Material cross-section needed: ${(Q/3.6/v/rho).toFixed(4)} m²</p><p>Load tension ${F.toFixed(0)} N, power at pulley ${kW.toFixed(2)} kW</p><p>Motor size ${(kW*K/(eff/100)).toFixed(2)} kW</p><p>Pulley ${pulleyRPM.toFixed(1)} RPM, reduction ${(rpm/pulleyRPM).toFixed(1)}:1</p><p>Excludes belt and idler drag, so real power is higher. Check to ISO 5048 or CEMA.</p>`);
+  const loadPower = F*v/1000;
+  const motorPower = Math.max(loadPower, 0)*K/(eff/100);
+  const brakingPower = Math.max(-loadPower, 0)*K;
+  const pulleyRPM = 60*v/(Math.PI*D/1000);
+  const reduction = rpm/pulleyRPM;
+  const requiredArea = Q/3.6/v/rho;
+  if (![F,loadPower,motorPower,brakingPower,pulleyRPM,reduction,requiredArea].every(Number.isFinite)) {
+    return showNotification('Calculated conveyor values are outside the supported numeric range', 'error');
+  }
+  $('conveyorResults').innerHTML = card(`<p>Material cross-section needed: ${requiredArea.toFixed(4)} m²</p><p>Net load tension ${F.toFixed(0)} N, power at pulley ${loadPower.toFixed(2)} kW</p><p>Drive motor size: ${motorPower.toFixed(2)} kW</p><p>Estimated braking demand at pulley: ${brakingPower.toFixed(2)} kW</p><p>Pulley ${pulleyRPM.toFixed(1)} RPM, reduction ${reduction.toFixed(1)}:1</p><p>Excludes belt and idler drag. Preliminary estimate only; check to ISO 5048 or CEMA.</p>`);
 };
 
 // ---- Honest messages for features that did nothing or showed made-up data ----
