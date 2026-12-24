@@ -423,6 +423,27 @@
     margin: 20px 0;
   }
 
+  .chart-area {
+    position: relative;
+    height: 280px;
+  }
+
+  .chart-empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    color: #666;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .chart-empty-state[hidden] {
+    display: none;
+  }
+
   .loading {
     display: none;
     text-align: center;
@@ -1331,13 +1352,18 @@
         </div>
         
         <div class="chart-container">
-          <h3>Calculation Trends</h3>
-          <canvas id="trendsChart" width="400" height="200"></canvas>
+          <h3>Calculation Trends (saved activity, last 7 days)</h3>
+          <div class="chart-area">
+            <canvas id="trendsChart" width="400" height="200"></canvas>
+            <p id="trendsChartMessage" class="chart-empty-state">No calculations saved in the past 7 days.</p>
+          </div>
         </div>
         
         <div class="chart-container">
           <h3>Vibration Analysis Overview</h3>
-          <canvas id="vibrationChart" width="400" height="200"></canvas>
+          <div class="chart-area">
+            <canvas id="vibrationChart" width="400" height="200"></canvas>
+          </div>
           <p id="vibrationChartMessage">Save a 3-trial balancing result to display measured vibration readings.</p>
         </div>
       </div>
@@ -2610,7 +2636,10 @@ function initializeCharts() {
         },
         scales: {
           y: {
-            beginAtZero: true
+            beginAtZero: true,
+            ticks: {
+              precision: 0
+            }
           }
         }
       }
@@ -2669,6 +2698,9 @@ function updateCharts() {
     charts.trends.data.labels = dates;
     charts.trends.data.datasets[0].data = last7Days;
     charts.trends.update();
+
+    const message = document.getElementById('trendsChartMessage');
+    if (message) message.hidden = last7Days.some(count => count > 0);
   }
 
   if (charts.vibration) {
