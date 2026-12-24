@@ -10,7 +10,19 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .step-indicator .step-number{margin:0 auto 5px}
 .step-indicator .step:not(.active):not(.completed) .step-number{background:#e0e0e0;color:#666}
 body.dark-mode :is(.chart-container,.material-card,.settings-group,.gear-drawing-container,.tabs){background:#2d2d2d;color:#e0e0e0}
-body.dark-mode .dimension-card{background:#3a3a3a}</style>`);
+body.dark-mode .dimension-card{background:#3a3a3a}
+.balancing-step-list{padding-left:1.5rem;line-height:1.7}
+.balancing-step-list li{margin:.35rem 0}
+.balancing-visualization{overflow-x:auto}
+.balancing-visualization svg{display:block;width:100%;max-width:760px;height:auto;margin:0 auto}
+.balancing-visualization .axis{stroke:#8793a1;stroke-width:1}
+.balancing-visualization .bar{fill:#2d72d9}
+.balancing-visualization .baseline{stroke:#e07a22;stroke-width:2;stroke-dasharray:5 4}
+.balancing-visualization .wheel{fill:none;stroke:#8793a1;stroke-width:1.5}
+.balancing-visualization .angle-marker{fill:#2d72d9}
+.balancing-visualization .correction-vector{stroke:#db3e36;stroke-width:3}
+.balancing-visualization text{fill:currentColor;font:13px sans-serif}
+body.dark-mode .balancing-visualization .axis,body.dark-mode .balancing-visualization .wheel{stroke:#b7c2d0}</style>`);
 
 // ---- Balancing ----
 const field = (id, label) => `<div class="input-group"><label>${label}</label><input id="${id}" type="number" step="any"></div>`;
@@ -40,6 +52,83 @@ window.solvePhase = (A1, t1, A2, t2, mt, pt) => {
   return { mass: mt*A1/d, angle: ((pt + t1 + 180 - Math.atan2(dy,dx)/r) % 360 + 360) % 360 };
 };
 
+const renderCalculationSteps = (three, values, result) => {
+  const fmt = value => Number(value).toFixed(3);
+  let steps;
+  if (three) {
+    const [trialMass, baseline, ...runs] = values;
+    const meanSquare = runs.reduce((sum, amplitude) => sum + amplitude ** 2, 0) / 3;
+    const trialEffectSquared = meanSquare - baseline ** 2;
+    const x = runs.reduce((sum, amplitude, i) => sum + amplitude ** 2 * Math.cos(i * 2 * Math.PI / 3), 0);
+    const y = runs.reduce((sum, amplitude, i) => sum + amplitude ** 2 * Math.sin(i * 2 * Math.PI / 3), 0);
+    steps = `
+      <li>Baseline vibration: <b>${fmt(baseline)} mm/s</b>; trial mass: <b>${fmt(trialMass)} kg</b>.</li>
+      <li>Mean squared trial reading: (${runs.map(amplitude => `${fmt(amplitude)}²`).join(' + ')}) / 3 = <b>${fmt(meanSquare)} (mm/s)²</b>.</li>
+      <li>Trial-mass vibration contribution: √(${fmt(meanSquare)} − ${fmt(baseline)}²) = <b>${fmt(Math.sqrt(trialEffectSquared))} mm/s</b>.</li>
+      <li>Correction mass: ${fmt(trialMass)} × ${fmt(baseline)} / ${fmt(Math.sqrt(trialEffectSquared))} = <b>${result.correctionMass} kg</b>.</li>
+      <li>Combining the 0°, 120°, and 240° readings gives correction angle <b>${result.correctionAngle}°</b> (x = ${fmt(x)}, y = ${fmt(y)}).</li>`;
+  } else {
+    const [trialMass, before, beforeAngle, after, afterAngle, trialAngle] = values;
+    const radians = Math.PI / 180;
+    const dx = after * Math.cos(afterAngle * radians) - before * Math.cos(beforeAngle * radians);
+    const dy = after * Math.sin(afterAngle * radians) - before * Math.sin(beforeAngle * radians);
+    const responseChange = Math.hypot(dx, dy);
+    steps = `
+      <li>Before trial mass: <b>${fmt(before)} mm/s at ${fmt(beforeAngle)}°</b>.</li>
+      <li>After trial mass: <b>${fmt(after)} mm/s at ${fmt(afterAngle)}°</b>; trial mass: <b>${fmt(trialMass)} kg at ${fmt(trialAngle)}°</b>.</li>
+      <li>Trial response change: √(${fmt(dx)}² + ${fmt(dy)}²) = <b>${fmt(responseChange)} mm/s</b>.</li>
+      <li>Correction mass: ${fmt(trialMass)} × ${fmt(before)} / ${fmt(responseChange)} = <b>${result.correctionMass} kg</b>.</li>
+      <li>Applying the measured phase change gives correction angle <b>${result.correctionAngle}°</b>.</li>`;
+  }
+  $('calculationSteps').innerHTML = `<ol class="balancing-step-list">${steps}</ol>`;
+};
+
+const renderBalancingVisualization = (three, values, result) => {
+  const labels = three ? ['0° trial', '120° trial', '240° trial'] : ['Before trial', 'After trial'];
+  const amplitudes = three ? values.slice(2) : [values[1], values[3]];
+  const baseline = three ? values[1] : null;
+  const scaleMax = Math.max(...amplitudes, baseline || 0, 1) * 1.15;
+  const plotX = 132;
+  const plotWidth = 340;
+  const bars = amplitudes.map((amplitude, i) => {
+    const y = 72 + i * 54;
+    const width = plotWidth * amplitude / scaleMax;
+    return `<text x="8" y="${y + 17}">${labels[i]}</text><rect class="bar" x="${plotX}" y="${y}" width="${width}" height="26" rx="4"></rect><text x="${plotX + width + 8}" y="${y + 18}">${Number(amplitude).toFixed(2)} mm/s</text>`;
+  }).join('');
+  const baselineLine = baseline === null ? '' : `<line class="baseline" x1="${plotX + plotWidth * baseline / scaleMax}" y1="55" x2="${plotX + plotWidth * baseline / scaleMax}" y2="238"></line><text x="${plotX + plotWidth * baseline / scaleMax + 5}" y="252">Baseline ${Number(baseline).toFixed(2)} mm/s</text>`;
+  const cx = 630;
+  const cy = 156;
+  const radius = 75;
+  const correctionRadians = Number(result.correctionAngle) * Math.PI / 180;
+  const tipX = cx + radius * Math.cos(correctionRadians);
+  const tipY = cy - radius * Math.sin(correctionRadians);
+  const marks = [0, 120, 240].map(angle => {
+    const radians = angle * Math.PI / 180;
+    const x = cx + radius * Math.cos(radians);
+    const y = cy - radius * Math.sin(radians);
+    return `<circle class="angle-marker" cx="${x}" cy="${y}" r="4"></circle><text x="${cx + (radius + 15) * Math.cos(radians) - 12}" y="${cy - (radius + 15) * Math.sin(radians) + 4}">${angle}°</text>`;
+  }).join('');
+  $('visualization').innerHTML = `
+    <div class="balancing-visualization">
+      <svg viewBox="0 0 760 285" role="img" aria-label="Trial vibration readings and correction mass position">
+        <title>Balancing readings and correction position</title>
+        <desc>Bar lengths compare measured vibration amplitudes. The red radial arrow points to the calculated correction angle.</desc>
+        <defs><marker id="correction-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#db3e36"></path></marker></defs>
+        <text x="${plotX}" y="34">Measured vibration amplitudes</text>
+        <line class="axis" x1="${plotX}" y1="55" x2="${plotX}" y2="238"></line>
+        ${bars}${baselineLine}
+        <text x="${cx}" y="34" text-anchor="middle">Correction position</text>
+        <circle class="wheel" cx="${cx}" cy="${cy}" r="${radius}"></circle>
+        <line class="axis" x1="${cx - radius - 8}" y1="${cy}" x2="${cx + radius + 8}" y2="${cy}"></line>
+        <line class="axis" x1="${cx}" y1="${cy - radius - 8}" x2="${cx}" y2="${cy + radius + 8}"></line>
+        ${marks}
+        <line class="correction-vector" x1="${cx}" y1="${cy}" x2="${tipX}" y2="${tipY}" marker-end="url(#correction-arrow)"></line>
+        <circle cx="${cx}" cy="${cy}" r="4" fill="currentColor"></circle>
+        <text x="${cx}" y="265" text-anchor="middle">${result.correctionMass} kg at ${result.correctionAngle}°</text>
+      </svg>
+    </div>`;
+};
+
 window.runCalculation = () => {
   const three = currentBalancingMethod === '3trial';
   const ids = three ? ['trialMass','v0','r0','r120','r240'] : ['mt','A1','theta1','A2','theta2','phit'];
@@ -52,17 +141,27 @@ window.runCalculation = () => {
   if (!s) {
     currentResults = {};
     $('results').innerHTML = card('<p>Check the inputs. All fields are needed, and the trial mass must change the reading consistently.</p>', true);
+    $('calculationSteps').innerHTML = '';
+    $('visualization').innerHTML = '';
     return;
   }
   currentResults = { correctionMass: s.mass.toFixed(4), correctionAngle: s.angle.toFixed(1),
     expectedResidual: 'n/a', vibrations: three ? v.slice(2) : undefined,
     method: currentBalancingMethod, timestamp: new Date().toISOString() };
   $('results').innerHTML = card(`<h4>Correction</h4><p>${currentResults.correctionMass} kg at ${currentResults.correctionAngle}°, same radius as the trial mass.</p><p>Fit it, then do a check run to measure the residual.</p>`);
+  renderCalculationSteps(three, v, currentResults);
+  renderBalancingVisualization(three, v, currentResults);
   if (three && charts.vibration) {
     charts.vibration.data.datasets[0].data = v.slice(2);
     charts.vibration.update();
     $('vibrationChartMessage').hidden = true;
   }
+};
+const originalResetInputs = window.resetInputs;
+window.resetInputs = () => {
+  originalResetInputs();
+  $('calculationSteps').innerHTML = '';
+  $('visualization').innerHTML = '';
 };
 window.loadPreset = () => {
   const p = currentBalancingMethod === '3trial' ? {trialMass:0.5,v0:3,r0:4.2,r120:2.9,r240:2.1}
