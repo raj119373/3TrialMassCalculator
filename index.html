@@ -1138,6 +1138,9 @@
     border: 1px solid var(--border-color);
     border-radius: 5px;
     display: block;
+    width: 100%;
+    max-width: 800px;
+    height: auto;
     margin: 0 auto;
     background: white;
   }
@@ -3365,200 +3368,126 @@ function initializeGearDrawing() {
 
 function drawGears() {
   if (!gearCtx || !currentGearResults.gearRatio) return;
-  
-  // Clear canvas
   gearCtx.clearRect(0, 0, gearCanvas.width, gearCanvas.height);
-  
-  // Save context state
-  gearCtx.save();
-  
-  // Apply zoom
-  gearCtx.translate(gearCanvas.width / 2, gearCanvas.height / 2);
-  gearCtx.scale(zoomLevel, zoomLevel);
-  gearCtx.translate(-gearCanvas.width / 2, -gearCanvas.height / 2);
-  
+
   const centerX = gearCanvas.width / 2;
   const centerY = gearCanvas.height / 2;
-  
-  // Scale factors for drawing
-  const scale = 1.5; // Scale up for better visibility
-  
+  const pinionDiameter = Number(currentGearResults.pinionPitchDiameter);
+  const gearDiameter = Number(currentGearResults.gearPitchDiameter);
+  const pinionTeeth = Number(currentGearResults.pinionTeeth);
+  const gearTeeth = Number(currentGearResults.gearTeeth);
+  const centerDistance = Number(currentGearResults.centerDistance);
+  const dimensions = [pinionDiameter, gearDiameter, pinionTeeth, gearTeeth, centerDistance];
+  if (!dimensions.every(Number.isFinite) || dimensions.some(value => value <= 0)) return;
+
+  const pinionOutsideRadius = pinionDiameter / 2 + pinionDiameter / pinionTeeth;
+  const gearOutsideRadius = gearDiameter / 2 + gearDiameter / gearTeeth;
+  const assembly = currentGearView === 'assembly';
+  const viewRadius = currentGearView === 'pinion' ? pinionOutsideRadius : gearOutsideRadius;
+  const boundsWidth = assembly ? centerDistance + pinionOutsideRadius + gearOutsideRadius : viewRadius * 2;
+  const boundsHeight = assembly ? 2 * Math.max(pinionOutsideRadius, gearOutsideRadius) : viewRadius * 2;
+  const margin = 55;
+  const fitScale = Math.min(
+    (gearCanvas.width - margin * 2) / boundsWidth,
+    (gearCanvas.height - margin * 2) / boundsHeight
+  );
+  const scale = fitScale * zoomLevel;
+  const pinionX = assembly ? centerX - centerDistance * scale / 2 : centerX;
+  const gearX = assembly ? centerX + centerDistance * scale / 2 : centerX;
+  const pinionDiameterPx = pinionDiameter * scale;
+  const gearDiameterPx = gearDiameter * scale;
+  const gearPhase = Math.PI + Math.PI / gearTeeth - rotationAngle * Number(currentGearResults.gearRatio);
+
   if (currentGearView === 'assembly' || currentGearView === 'pinion') {
-    // Draw pinion
-    drawPinion(centerX - parseFloat(currentGearResults.centerDistance) * scale / 2, centerY, 
-              parseFloat(currentGearResults.pinionPitchDiameter) * scale, 
-              parseFloat(currentGearResults.pinionTeeth), rotationAngle);
+    drawPinion(pinionX, centerY, pinionDiameterPx, pinionTeeth, rotationAngle, scale);
   }
-  
-  if (currentGearView === 'assembly' || currentGearView === 'gear') {
-    // Draw gear
-    drawGear(centerX + parseFloat(currentGearResults.centerDistance) * scale / 2, centerY, 
-            parseFloat(currentGearResults.gearPitchDiameter) * scale, 
-            parseFloat(currentGearResults.gearTeeth), -rotationAngle * parseFloat(currentGearResults.gearRatio));
+
+  if (assembly || currentGearView === 'gear') {
+    drawGear(gearX, centerY, gearDiameterPx, gearTeeth, gearPhase, scale);
   }
-  
-  // Draw center line
+
   if (currentGearView === 'assembly') {
     gearCtx.strokeStyle = '#ffc107';
     gearCtx.lineWidth = 2;
     gearCtx.setLineDash([5, 5]);
     gearCtx.beginPath();
-    gearCtx.moveTo(centerX - 150, centerY);
-    gearCtx.lineTo(centerX + 150, centerY);
+    gearCtx.moveTo(pinionX, centerY);
+    gearCtx.lineTo(gearX, centerY);
     gearCtx.stroke();
     gearCtx.setLineDash([]);
-    
-    // Draw center distance
+
     if (showDimensions) {
       gearCtx.fillStyle = '#dc3545';
       gearCtx.font = '12px Arial';
       gearCtx.textAlign = 'center';
-      gearCtx.fillText(`Center Distance: ${currentGearResults.centerDistance} mm`, centerX, centerY + 30);
+      gearCtx.fillText(`Center Distance: ${centerDistance.toFixed(2)} mm`, centerX, centerY + 38);
     }
   }
-  
-  // Restore context state
-  gearCtx.restore();
 }
 
-function drawPinion(x, y, diameter, teeth, rotation) {
-  const radius = diameter / 2;
-  const toothHeight = radius * 0.3;
-  const toothWidth = (2 * Math.PI * radius) / (teeth * 2);
-  
+function drawGearBody(x, y, pitchDiameter, teeth, rotation, pixelsPerMm, bodyColor, toothColor, outlineColor) {
+  const pitchRadius = pitchDiameter / 2;
+  const module = pitchDiameter / teeth;
+  const rootRadius = pitchRadius - 1.25 * module;
+  const outsideRadius = pitchRadius + module;
+  const rootWidth = Math.PI * module * 0.62;
+  const tipWidth = Math.PI * module * 0.36;
+
   gearCtx.save();
   gearCtx.translate(x, y);
   gearCtx.rotate(rotation);
-  
-  // Draw pinion body
-  gearCtx.fillStyle = '#004aad';
-  gearCtx.strokeStyle = '#003380';
-  gearCtx.lineWidth = 2;
-  
+
+  gearCtx.fillStyle = bodyColor;
+  gearCtx.strokeStyle = outlineColor;
+  gearCtx.lineWidth = Math.max(1, Math.min(2, module * 0.08));
   gearCtx.beginPath();
-  gearCtx.arc(0, 0, radius, 0, 2 * Math.PI);
+  gearCtx.arc(0, 0, rootRadius, 0, 2 * Math.PI);
   gearCtx.fill();
   gearCtx.stroke();
-  
-  // Draw teeth
-  gearCtx.fillStyle = '#0055cc';
+
+  gearCtx.fillStyle = toothColor;
   for (let i = 0; i < teeth; i++) {
-    const angle = (i * 2 * Math.PI) / teeth;
-    const nextAngle = ((i + 1) * 2 * Math.PI) / teeth;
-    
     gearCtx.save();
-    gearCtx.rotate(angle);
-    
-    // Draw tooth
+    gearCtx.rotate(i * 2 * Math.PI / teeth);
     gearCtx.beginPath();
-    gearCtx.moveTo(radius, 0);
-    gearCtx.lineTo(radius + toothHeight, -toothWidth / 2);
-    gearCtx.lineTo(radius + toothHeight, toothWidth / 2);
-    gearCtx.lineTo(radius, 0);
+    gearCtx.moveTo(rootRadius, -rootWidth / 2);
+    gearCtx.lineTo(outsideRadius, -tipWidth / 2);
+    gearCtx.lineTo(outsideRadius, tipWidth / 2);
+    gearCtx.lineTo(rootRadius, rootWidth / 2);
     gearCtx.closePath();
     gearCtx.fill();
     gearCtx.stroke();
-    
     gearCtx.restore();
   }
-  
-  // Draw center hole
+
   gearCtx.fillStyle = '#ffffff';
   gearCtx.beginPath();
-  gearCtx.arc(0, 0, radius * 0.2, 0, 2 * Math.PI);
+  gearCtx.arc(0, 0, rootRadius * 0.2, 0, 2 * Math.PI);
   gearCtx.fill();
-  
-  // Draw dimensions
+
   if (showDimensions) {
     gearCtx.strokeStyle = '#dc3545';
     gearCtx.fillStyle = '#dc3545';
     gearCtx.lineWidth = 1;
     gearCtx.font = '10px Arial';
     gearCtx.textAlign = 'center';
-    
-    // Diameter dimension
+
     gearCtx.beginPath();
-    gearCtx.moveTo(-radius, -radius - 10);
-    gearCtx.lineTo(radius, -radius - 10);
+    gearCtx.moveTo(-pitchRadius, -outsideRadius - 10);
+    gearCtx.lineTo(pitchRadius, -outsideRadius - 10);
     gearCtx.stroke();
-    
-    gearCtx.fillText(`Ø${diameter.toFixed(1)}`, 0, -radius - 15);
-    
-    // Teeth count
-    gearCtx.fillText(`${teeth}T`, 0, radius + 20);
+    gearCtx.fillText(`Pitch Ø${(pitchDiameter / pixelsPerMm).toFixed(1)} mm`, 0, -outsideRadius - 15);
+    gearCtx.fillText(`${teeth}T`, 0, outsideRadius + 20);
   }
-  
   gearCtx.restore();
 }
 
-function drawGear(x, y, diameter, teeth, rotation) {
-  const radius = diameter / 2;
-  const toothHeight = radius * 0.3;
-  const toothWidth = (2 * Math.PI * radius) / (teeth * 2);
-  
-  gearCtx.save();
-  gearCtx.translate(x, y);
-  gearCtx.rotate(rotation);
-  
-  // Draw gear body
-  gearCtx.fillStyle = '#28a745';
-  gearCtx.strokeStyle = '#1e7e34';
-  gearCtx.lineWidth = 2;
-  
-  gearCtx.beginPath();
-  gearCtx.arc(0, 0, radius, 0, 2 * Math.PI);
-  gearCtx.fill();
-  gearCtx.stroke();
-  
-  // Draw teeth
-  gearCtx.fillStyle = '#34ce57';
-  for (let i = 0; i < teeth; i++) {
-    const angle = (i * 2 * Math.PI) / teeth;
-    const nextAngle = ((i + 1) * 2 * Math.PI) / teeth;
-    
-    gearCtx.save();
-    gearCtx.rotate(angle);
-    
-    // Draw tooth
-    gearCtx.beginPath();
-    gearCtx.moveTo(radius, 0);
-    gearCtx.lineTo(radius + toothHeight, -toothWidth / 2);
-    gearCtx.lineTo(radius + toothHeight, toothWidth / 2);
-    gearCtx.lineTo(radius, 0);
-    gearCtx.closePath();
-    gearCtx.fill();
-    gearCtx.stroke();
-    
-    gearCtx.restore();
-  }
-  
-  // Draw center hole
-  gearCtx.fillStyle = '#ffffff';
-  gearCtx.beginPath();
-  gearCtx.arc(0, 0, radius * 0.2, 0, 2 * Math.PI);
-  gearCtx.fill();
-  
-  // Draw dimensions
-  if (showDimensions) {
-    gearCtx.strokeStyle = '#dc3545';
-    gearCtx.fillStyle = '#dc3545';
-    gearCtx.lineWidth = 1;
-    gearCtx.font = '10px Arial';
-    gearCtx.textAlign = 'center';
-    
-    // Diameter dimension
-    gearCtx.beginPath();
-    gearCtx.moveTo(-radius, -radius - 10);
-    gearCtx.lineTo(radius, -radius - 10);
-    gearCtx.stroke();
-    
-    gearCtx.fillText(`Ø${diameter.toFixed(1)}`, 0, -radius - 15);
-    
-    // Teeth count
-    gearCtx.fillText(`${teeth}T`, 0, radius + 20);
-  }
-  
-  gearCtx.restore();
+function drawPinion(x, y, pitchDiameter, teeth, rotation, pixelsPerMm) {
+  drawGearBody(x, y, pitchDiameter, teeth, rotation, pixelsPerMm, '#004aad', '#0055cc', '#003380');
+}
+
+function drawGear(x, y, pitchDiameter, teeth, rotation, pixelsPerMm) {
+  drawGearBody(x, y, pitchDiameter, teeth, rotation, pixelsPerMm, '#28a745', '#34ce57', '#1e7e34');
 }
 
 function setGearView(view) {
