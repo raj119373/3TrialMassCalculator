@@ -22,7 +22,21 @@ body.dark-mode .dimension-card{background:#3a3a3a}
 .balancing-visualization .angle-marker{fill:#2d72d9}
 .balancing-visualization .correction-vector{stroke:#db3e36;stroke-width:3}
 .balancing-visualization text{fill:currentColor;font:13px sans-serif}
-body.dark-mode .balancing-visualization .axis,body.dark-mode .balancing-visualization .wheel{stroke:#b7c2d0}</style>`);
+body.dark-mode .balancing-visualization .axis,body.dark-mode .balancing-visualization .wheel{stroke:#b7c2d0}
+.conveyor-step-list{padding-left:1.5rem;line-height:1.7}
+.conveyor-step-list li{margin:.35rem 0}
+.conveyor-visualization{overflow-x:auto}
+.conveyor-visualization svg{display:block;width:100%;max-width:760px;height:auto;margin:0 auto}
+.conveyor-visualization text{fill:currentColor;font:13px sans-serif}
+.conveyor-visualization .belt{stroke:#2d72d9;stroke-width:7;stroke-linecap:round}
+.conveyor-visualization .ground{stroke:#8793a1;stroke-width:1.5}
+.conveyor-visualization .support{stroke:#8793a1;stroke-width:2}
+.conveyor-visualization .pulley{fill:#fff;stroke:#2d72d9;stroke-width:4}
+.conveyor-visualization .material{fill:#d99a32}
+.conveyor-visualization .motor-bar{fill:#2d72d9}
+.conveyor-visualization .brake-bar{fill:#e07a22}
+.conveyor-visualization .power-axis{stroke:#8793a1;stroke-width:1}
+body.dark-mode .conveyor-visualization .ground,body.dark-mode .conveyor-visualization .support,body.dark-mode .conveyor-visualization .power-axis{stroke:#b7c2d0}</style>`);
 
 // ---- Balancing ----
 const field = (id, label) => `<div class="input-group"><label>${label}</label><input id="${id}" type="number" step="any"></div>`;
@@ -201,24 +215,105 @@ window.calculateGear = () => {
 
 // ---- Conveyor ----
 $('frictionCoeff').closest('.input-group').insertAdjacentHTML('afterend', field('pulleyDia','Drive pulley diameter (mm)'));
+const renderConveyorCalculationSteps = values => {
+  const fmt = (value, digits = 3) => Number(value).toFixed(digits);
+  const angleRad = values.angle * Math.PI / 180;
+  const sine = Math.sin(angleRad);
+  const cosine = Math.cos(angleRad);
+  $('conveyorCalculationSteps').innerHTML = `
+    <ol class="conveyor-step-list">
+      <li>Convert throughput: ${fmt(values.throughput)} t/h ÷ 3.6 = <b>${fmt(values.massFlow)} kg/s</b>.</li>
+      <li>Material carried on the conveyor: ${fmt(values.massFlow)} × ${fmt(values.length)} ÷ ${fmt(values.speed)} = <b>${fmt(values.materialLoad)} kg</b>.</li>
+      <li>Grade and friction factor: sin(${fmt(values.angle, 1)}°) + ${fmt(values.friction)} × cos(${fmt(values.angle, 1)}°) = ${fmt(sine)} + ${fmt(values.friction)} × ${fmt(cosine)} = <b>${fmt(values.gradeFactor)}</b>.</li>
+      <li>Net load force: ${fmt(values.materialLoad)} × 9.81 × ${fmt(values.gradeFactor)} = <b>${fmt(values.force, 1)} N</b>.</li>
+      <li>Power at the pulley: ${fmt(values.force, 1)} × ${fmt(values.speed)} ÷ 1000 = <b>${fmt(values.loadPower, 3)} kW</b>.</li>
+      <li>Motor sizing: max(${fmt(values.loadPower, 3)}, 0) × ${fmt(values.serviceFactor)} ÷ (${fmt(values.efficiency, 1)} / 100) = <b>${fmt(values.motorPower, 3)} kW</b>; estimated braking demand = <b>${fmt(values.brakingPower, 3)} kW</b>.</li>
+      <li>Required material cross-section: ${fmt(values.throughput)} ÷ (3.6 × ${fmt(values.speed)} × ${fmt(values.density)}) = <b>${fmt(values.requiredArea, 5)} m²</b>.</li>
+      <li>Drive speed: pulley ${fmt(values.pulleyRPM, 1)} RPM; motor-to-pulley reduction = ${fmt(values.motorRPM, 1)} ÷ ${fmt(values.pulleyRPM, 1)} = <b>${fmt(values.reduction, 2)}:1</b>.</li>
+    </ol>`;
+};
+
+const renderConveyorVisualization = values => {
+  const displayAngle = Math.max(-18, Math.min(18, values.angle * 0.5));
+  const radians = displayAngle * Math.PI / 180;
+  const x1 = 55;
+  const y1 = 165;
+  const length = 290;
+  const x2 = x1 + length * Math.cos(radians);
+  const y2 = y1 - length * Math.sin(radians);
+  const supports = [0.3, 0.58, 0.82].map((ratio, index) => {
+    const x = x1 + (x2 - x1) * ratio;
+    const y = y1 + (y2 - y1) * ratio;
+    return `<rect class="material" x="${x - 9}" y="${y - 18}" width="18" height="12" rx="2" transform="rotate(${-displayAngle} ${x} ${y - 12})"></rect>
+      <line class="support" x1="${x}" y1="${y + 4}" x2="${x}" y2="${y + 25 + index * 2}"></line>`;
+  }).join('');
+  const maxPower = Math.max(values.motorPower, values.brakingPower, 0.001);
+  const motorWidth = 170 * values.motorPower / maxPower;
+  const brakeWidth = 170 * values.brakingPower / maxPower;
+  const loadEffect = values.force < 0 ? 'Load assists travel; braking is required.' : 'Drive must overcome load resistance.';
+  $('conveyorVisualization').innerHTML = `
+    <div class="conveyor-visualization">
+      <svg viewBox="0 0 760 285" role="img" aria-label="Conveyor profile and estimated motor and braking power">
+        <title>Conveyor profile and drive power</title>
+        <desc>Diagram shows the conveyor direction and actual incline, with scaled bars for motor power and braking demand.</desc>
+        <defs>
+          <marker id="conveyor-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2d72d9"></path></marker>
+        </defs>
+        <text x="28" y="28">Conveyor profile (schematic)</text>
+        <line class="ground" x1="28" y1="220" x2="410" y2="220"></line>
+        <line class="belt" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#conveyor-flow-arrow)"></line>
+        <circle class="pulley" cx="${x1}" cy="${y1}" r="16"></circle>
+        <circle class="pulley" cx="${x2}" cy="${y2}" r="16"></circle>
+        ${supports}
+        <text x="${x1 - 18}" y="${y1 + 59}">Tail</text>
+        <text x="${x2 - 38}" y="${y2 - 27}">Drive pulley</text>
+        <text x="30" y="260">Actual incline: ${Number(values.angle).toFixed(1)}°</text>
+        <text x="30" y="279">${loadEffect}</text>
+        <text x="445" y="28">Power requirements (scaled)</text>
+        <text x="445" y="78">Motor</text>
+        <line class="power-axis" x1="510" y1="92" x2="510" y2="210"></line>
+        <rect class="motor-bar" x="510" y="60" width="${motorWidth}" height="26" rx="4"></rect>
+        <text x="${Math.min(695, 518 + motorWidth)}" y="78">${Number(values.motorPower).toFixed(2)} kW</text>
+        <text x="445" y="142">Brake</text>
+        <rect class="brake-bar" x="510" y="124" width="${brakeWidth}" height="26" rx="4"></rect>
+        <text x="${Math.min(695, 518 + brakeWidth)}" y="142">${Number(values.brakingPower).toFixed(2)} kW</text>
+        <text x="445" y="192">Net pulley power: ${Number(values.loadPower).toFixed(2)} kW</text>
+        <text x="445" y="220">Power bars share one scale.</text>
+      </svg>
+    </div>`;
+};
+
 window.calculateConveyor = () => {
   const [L,a,v,rho,Q,rpm,eff,K,f,D] = ['conveyorLength','inclinationAngle','beltSpeed','materialDensity','throughput','motorRPM','efficiency','serviceFactor','frictionCoeff','pulleyDia'].map(num);
   if (![L,v,rho,Q,rpm,K,D].every(n => Number.isFinite(n) && n > 0) || !Number.isFinite(a) ||
       a < -90 || a > 90 || !Number.isFinite(eff) || eff <= 0 || eff > 100 ||
       !Number.isFinite(f) || f < 0) {
-    return showNotification('Enter positive values, efficiency > 0 to 100%, friction ≥ 0, and inclination from −90° to 90°.', 'error');
+    $('conveyorResults').innerHTML = card('<p>Check all inputs: values must be finite and positive, efficiency must be at most 100%, friction cannot be negative, and inclination must be from −90° to 90°.</p>', true);
+    $('conveyorCalculationSteps').innerHTML = '';
+    $('conveyorVisualization').innerHTML = '';
+    showNotification('Check the conveyor inputs and try again.', 'error');
+    return;
   }
-  const F = Q/3.6*L/v * 9.81 * (Math.sin(a*Math.PI/180) + f*Math.cos(a*Math.PI/180)); // N, load only
+  const massFlow = Q / 3.6;
+  const materialLoad = massFlow * L / v;
+  const gradeFactor = Math.sin(a * Math.PI / 180) + f * Math.cos(a * Math.PI / 180);
+  const F = materialLoad * 9.81 * gradeFactor; // N, load only
   const loadPower = F*v/1000;
   const motorPower = Math.max(loadPower, 0)*K/(eff/100);
   const brakingPower = Math.max(-loadPower, 0)*K;
   const pulleyRPM = 60*v/(Math.PI*D/1000);
   const reduction = rpm/pulleyRPM;
-  const requiredArea = Q/3.6/v/rho;
-  if (![F,loadPower,motorPower,brakingPower,pulleyRPM,reduction,requiredArea].every(Number.isFinite)) {
+  const requiredArea = massFlow/v/rho;
+  if (![massFlow,materialLoad,gradeFactor,F,loadPower,motorPower,brakingPower,pulleyRPM,reduction,requiredArea].every(Number.isFinite)) {
+    $('conveyorResults').innerHTML = card('<p>These inputs produce values outside the supported calculation range. Check the inputs and try again.</p>', true);
+    $('conveyorCalculationSteps').innerHTML = '';
+    $('conveyorVisualization').innerHTML = '';
     return showNotification('Calculated conveyor values are outside the supported numeric range', 'error');
   }
   $('conveyorResults').innerHTML = card(`<p>Material cross-section needed: ${requiredArea.toFixed(4)} m²</p><p>Net load tension ${F.toFixed(0)} N, power at pulley ${loadPower.toFixed(2)} kW</p><p>Drive motor size: ${motorPower.toFixed(2)} kW</p><p>Estimated braking demand at pulley: ${brakingPower.toFixed(2)} kW</p><p>Pulley ${pulleyRPM.toFixed(1)} RPM, reduction ${reduction.toFixed(1)}:1</p><p>Excludes belt and idler drag. Preliminary estimate only; check to ISO 5048 or CEMA.</p>`);
+  const values = {length:L,angle:a,speed:v,density:rho,throughput:Q,motorRPM:rpm,efficiency:eff,serviceFactor:K,friction:f,massFlow,materialLoad,force:F,loadPower,motorPower,brakingPower,pulleyRPM,reduction,requiredArea};
+  renderConveyorCalculationSteps(values);
+  renderConveyorVisualization(values);
 };
 
 // ---- Honest messages for features that did nothing or showed made-up data ----
