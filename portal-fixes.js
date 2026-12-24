@@ -52,9 +52,14 @@ window.runCalculation = () => {
     return;
   }
   currentResults = { correctionMass: s.mass.toFixed(4), correctionAngle: s.angle.toFixed(1),
-    expectedResidual: 'n/a', method: currentBalancingMethod, timestamp: new Date().toISOString() };
+    expectedResidual: 'n/a', vibrations: three ? v.slice(2) : undefined,
+    method: currentBalancingMethod, timestamp: new Date().toISOString() };
   $('results').innerHTML = card(`<h4>Correction</h4><p>${currentResults.correctionMass} kg at ${currentResults.correctionAngle}°, same radius as the trial mass.</p><p>Fit it, then do a check run to measure the residual.</p>`);
-  if (three && charts.vibration) { charts.vibration.data.datasets[0].data = v.slice(2); charts.vibration.update(); }
+  if (three && charts.vibration) {
+    charts.vibration.data.datasets[0].data = v.slice(2);
+    charts.vibration.update();
+    $('vibrationChartMessage').hidden = true;
+  }
 };
 window.loadPreset = () => {
   const p = currentBalancingMethod === '3trial' ? {trialMass:0.5,v0:3,r0:4.2,r120:2.9,r240:2.1}

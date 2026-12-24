@@ -1338,6 +1338,7 @@
         <div class="chart-container">
           <h3>Vibration Analysis Overview</h3>
           <canvas id="vibrationChart" width="400" height="200"></canvas>
+          <p id="vibrationChartMessage">Save a 3-trial balancing result to display measured vibration readings.</p>
         </div>
       </div>
     </div>
@@ -2626,10 +2627,10 @@ function initializeCharts() {
     charts.trends = new Chart(trendsCtx, {
       type: 'line',
       data: {
-        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        labels: [],
         datasets: [{
           label: 'Calculations',
-          data: [5, 8, 12, 7, 9, 4, 6],
+          data: [],
           borderColor: '#004aad',
           backgroundColor: 'rgba(0, 74, 173, 0.1)',
           tension: 0.4
@@ -2658,10 +2659,10 @@ function initializeCharts() {
     charts.vibration = new Chart(vibrationCtx, {
       type: 'bar',
       data: {
-        labels: ['0°', '120°', '240°'],
+        labels: [],
         datasets: [{
           label: 'Vibration (mm/s)',
-          data: [2.5, 3.1, 2.8],
+          data: [],
           backgroundColor: [
             'rgba(0, 74, 173, 0.8)',
             'rgba(0, 102, 255, 0.8)',
@@ -2688,21 +2689,39 @@ function initializeCharts() {
 }
 
 function updateCharts() {
-  // Update charts with latest data
   if (charts.trends) {
-    // Update with actual calculation data
+    const dates = [];
     const last7Days = [];
     for (let i = 6; i >= 0; i--) {
       const date = new Date();
       date.setDate(date.getDate() - i);
+      dates.push(date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
       const dayCalculations = calculationHistory.filter(item => 
         new Date(item.timestamp).toDateString() === date.toDateString()
       ).length;
       last7Days.push(dayCalculations);
     }
     
+    charts.trends.data.labels = dates;
     charts.trends.data.datasets[0].data = last7Days;
     charts.trends.update();
+  }
+
+  if (charts.vibration) {
+    const latestReadings = calculationHistory.find(item =>
+      item.method === '3trial' &&
+      Array.isArray(item.results?.vibrations) &&
+      item.results.vibrations.length === 3 &&
+      item.results.vibrations.every(value => Number.isFinite(Number(value)))
+    )?.results.vibrations;
+    const hasReadings = Boolean(latestReadings);
+
+    charts.vibration.data.labels = hasReadings ? ['0°', '120°', '240°'] : [];
+    charts.vibration.data.datasets[0].data = hasReadings ? latestReadings.map(Number) : [];
+    charts.vibration.update();
+
+    const message = document.getElementById('vibrationChartMessage');
+    if (message) message.hidden = hasReadings;
   }
 }
 
@@ -2945,6 +2964,7 @@ function saveToHistory() {
   }
   
   localStorage.setItem('calcHistory', JSON.stringify(calculationHistory));
+  updateDashboard();
   showNotification('Calculation saved to history', 'success');
 }
 
@@ -3078,6 +3098,7 @@ function clearHistory() {
     calculationHistory = [];
     localStorage.removeItem('calcHistory');
     loadHistory();
+    updateDashboard();
     document.getElementById('historyDetails').innerHTML = '';
     showNotification('History cleared', 'success');
   }
@@ -3361,6 +3382,7 @@ function saveGearToHistory() {
   }
   
   localStorage.setItem('calcHistory', JSON.stringify(calculationHistory));
+  updateDashboard();
   showNotification('Gear design saved to history', 'success');
 }
 
